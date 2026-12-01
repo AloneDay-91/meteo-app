@@ -3,7 +3,7 @@ import { MetricChart } from "@/components/MetricChart";
 import { RangeTabs } from "@/components/RangeTabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Tabs, TabsIndicator, TabsList, TabsTab } from "@/components/ui/Tabs";
-import { METRICS, METRIC_KEYS, type MetricKey } from "@/lib/metrics";
+import { METRICS, availableMetrics, type MetricKey } from "@/lib/metrics";
 import { downsample, filterByRange, rangeDays, type RangeKey } from "@/lib/series";
 import type { Measurements } from "@/types";
 
@@ -14,6 +14,7 @@ const MAX_BARS = 48;
 export function HistorySection({ measurements }: { measurements: Measurements }) {
   const [metric, setMetric] = React.useState<MetricKey>("temperature");
   const [range, setRange] = React.useState<RangeKey>("7d");
+  const metrics = React.useMemo(() => availableMetrics(measurements), [measurements]);
   const config = METRICS[metric];
   const days = rangeDays(range);
 
@@ -39,7 +40,7 @@ export function HistorySection({ measurements }: { measurements: Measurements })
           <Tabs value={metric} onValueChange={(next) => setMetric(next as MetricKey)}>
             <TabsList variant="line" color={config.tone} aria-label="Choisir une mesure">
               <TabsIndicator />
-              {METRIC_KEYS.map((key) => (
+              {metrics.map((key) => (
                 <TabsTab key={key} value={key}>
                   {METRICS[key].label}
                 </TabsTab>

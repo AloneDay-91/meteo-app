@@ -1,7 +1,7 @@
-import { Droplets, Gauge, Thermometer, Wind, type LucideIcon } from "lucide-react";
-import type { SensorMetrics } from "@/types";
+import { Droplets, Gauge, Thermometer, Waves, Wind, type LucideIcon } from "lucide-react";
+import type { MeasurementMetrics } from "@/types";
 
-export type MetricKey = keyof SensorMetrics;
+export type MetricKey = keyof MeasurementMetrics;
 export type SensorKey = "sensor1" | "sensor2";
 export type ChartVariant = "area" | "line" | "bar";
 export type Tone = "gray" | "orange" | "cyan" | "indigo" | "jade" | "crimson";
@@ -30,8 +30,8 @@ export interface MetricConfig {
   colors: Record<SensorKey, string>;
   /** Chart type used on the sensor page, so each metric reads differently. */
   variant: ChartVariant;
-  /** Whether a higher value is the good direction. */
-  higherIsBetter?: boolean;
+  /** Which direction is the good one (up for gas resistance, down for the IAQ index). */
+  better?: "up" | "down";
   /** Value ranges drawn as background bands, with neutral series colours. */
   zones?: Zone[];
 }
@@ -40,6 +40,20 @@ export interface MetricConfig {
 export const toneColor = (tone: Tone) =>
   tone === "gray" ? "var(--muted-foreground)" : `var(--${tone}-solid)`;
 const solid = toneColor;
+
+/** Bosch IAQ bands, grouped in the four levels the server labels. */
+export const IAQ_ZONES: Zone[] = [
+  { label: "Excellente", to: 50, tone: "jade" },
+  { label: "Bonne", from: 50, to: 100, tone: "cyan" },
+  { label: "Moyenne", from: 100, to: 150, tone: "orange" },
+  { label: "Mauvaise", from: 150, tone: "crimson" },
+];
+
+// Indigo for the first sensor, an indigo-to-crimson blend (violet pink) for the second.
+const CALM_COLORS = {
+  sensor1: "var(--indigo-solid)",
+  sensor2: "color-mix(in oklch, var(--indigo-solid) 40%, var(--crimson-solid))",
+};
 
 /** Comfort thresholds for an indoor temperature, in °C. */
 export const TEMPERATURE_ZONES: Zone[] = [
@@ -58,11 +72,7 @@ export const METRICS: Record<MetricKey, MetricConfig> = {
     yPadding: 1,
     tone: "indigo",
     // Calm lines that read in light and dark: the colour is carried by the cold / normal / hot bands.
-    // Indigo for the first sensor, an indigo-to-crimson blend (violet pink) for the second.
-    colors: {
-      sensor1: solid("indigo"),
-      sensor2: "color-mix(in oklch, var(--indigo-solid) 40%, var(--crimson-solid))",
-    },
+    colors: CALM_COLORS,
     variant: "area",
     zones: TEMPERATURE_ZONES,
   },
@@ -88,17 +98,30 @@ export const METRICS: Record<MetricKey, MetricConfig> = {
     colors: { sensor1: solid("orange"), sensor2: solid("crimson") },
     variant: "line",
   },
+  iaq: {
+    key: "iaq",
+    label: "Qualité de l'air",
+    unit: "IAQ",
+    icon: Wind,
+    decimals: 0,
+    yPadding: 10,
+    tone: "jade",
+    colors: CALM_COLORS,
+    variant: "area",
+    better: "down",
+    zones: IAQ_ZONES,
+  },
   gas_resistance: {
     key: "gas_resistance",
-    label: "Qualité de l'air",
-    unit: "kOhms",
-    icon: Wind,
+    label: "Résistance du gaz",
+    unit: "kΩ",
+    icon: Waves,
     decimals: 1,
     yPadding: 5,
-    tone: "jade",
+    tone: "gray",
     colors: { sensor1: solid("jade"), sensor2: solid("orange") },
-    variant: "area",
-    higherIsBetter: true,
+    variant: "line",
+    better: "up",
   },
 };
 
@@ -109,16 +132,21 @@ export const SENSORS: Record<SensorKey, { id: string; name: string }> = {
   sensor2: { id: "2", name: "Capteur Secondaire" },
 };
 
-/** Air-quality thresholds on the gas resistance, matching the server's evaluation. */
-export const IAQ_THRESHOLDS = [
-  { from: 10, tone: "orange" },
-  { from: 20, tone: "cyan" },
-  { from: 50, tone: "jade" },
-] as const;
-
 export function formatMetric(value: number, metric: MetricConfig): string {
   return value.toLocaleString("fr-FR", {
     minimumFractionDigits: 0,
     maximumFractionDigits: metric.decimals,
   });
+}
+
+/**
+ * Metrics the server actually returns. An older server has no `iaq` field, so
+ * the interface hides what is missing instead of failing on it.
+ */
+export function availableMetrics(
+  measurements: { sensor1: Partial<Record<MetricKey, number>> }[]
+): MetricKey[] {
+  const latest = measurements[measurements.length - 1];
+  if (!latest) return METRIC_KEYS;
+  return METRIC_KEYS.filter((key) => typeof latest.sensor1[key] === "number");
 }

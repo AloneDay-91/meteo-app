@@ -8,7 +8,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
-import { Gauge, type GaugeColor } from "@/components/ui/Gauge";
+import type { GaugeColor } from "@/components/ui/Gauge";
+import { IaqGauge } from "@/components/IaqGauge";
 import { Separator } from "@/components/ui/Separator";
 import { Sparkline } from "@/components/ui/Sparkline";
 import { Stat, StatLabel, StatValue } from "@/components/ui/Stat";
@@ -27,12 +28,6 @@ const IAQ_COLOR: Record<string, BadgeColor & GaugeColor> = {
   "#ffc107": "orange",
   "#dc3545": "crimson",
 };
-
-const IAQ_THRESHOLDS: { from: number; color: GaugeColor }[] = [
-  { from: 10, color: "orange" },
-  { from: 20, color: "cyan" },
-  { from: 50, color: "jade" },
-];
 
 // ~24 h of readings at one per 10 minutes.
 const SPARKLINE_POINTS = 144;
@@ -92,7 +87,7 @@ export function SensorCard({
   history: SensorHistoryRow[];
 }) {
   const tone = IAQ_COLOR[reading.iaq_color];
-  const gas = typeof reading.gas_resistance === "number" ? reading.gas_resistance : null;
+  const iaq = typeof reading.iaq === "number" ? reading.iaq : null;
 
   return (
     <Card className="min-w-75 flex-1 text-left">
@@ -134,27 +129,16 @@ export function SensorCard({
         <Separator />
 
         <div className="flex items-center gap-4">
-          {gas !== null ? (
-            <Gauge
-              size={112}
-              thickness={10}
-              value={gas}
-              min={0}
-              max={150}
-              thresholds={IAQ_THRESHOLDS}
-              color="crimson"
-              format={(value) => Math.round(value)}
-              label="kOhms"
-              aria-label="Résistance du capteur de gaz"
-            />
-          ) : null}
+          {iaq !== null ? <IaqGauge iaq={iaq} /> : null}
           <div className="grid gap-1">
             <span className="flex items-center gap-2 text-sm font-medium">
               <Wind className="size-4 text-muted-foreground" strokeWidth={1.75} />
               Qualité de l'air
             </span>
             <p className="text-xs text-muted-foreground">
-              Une résistance élevée indique un air plus sain. Valeur brute :{" "}
+              {iaq !== null
+                ? "Indice IAQ de 0 (air pur) à 500 (très pollué). Résistance du capteur : "
+                : "Résistance du capteur de gaz : "}
               {formatValue(reading.gas_resistance, "kOhms")}.
             </p>
           </div>

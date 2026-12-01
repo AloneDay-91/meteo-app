@@ -10,7 +10,8 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/Breadcrumb";
 import { DataList, DataListItem, DataListLabel, DataListValue } from "@/components/ui/DataList";
-import { Gauge, type GaugeColor } from "@/components/ui/Gauge";
+import type { GaugeColor } from "@/components/ui/Gauge";
+import { IaqGauge } from "@/components/IaqGauge";
 import { Stat, StatDelta, StatDescription, StatLabel, StatValue } from "@/components/ui/Stat";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@/components/ui/Tabs";
 import { MeasuresTable, type SensorHistoryRow } from "@/components/MeasuresTable";
@@ -18,9 +19,8 @@ import { MetricChart } from "@/components/MetricChart";
 import { RangeTabs } from "@/components/RangeTabs";
 import { formatParisDate, formatParisTime } from "@/lib/format";
 import {
-  IAQ_THRESHOLDS,
   METRICS,
-  METRIC_KEYS,
+  availableMetrics,
   SENSORS,
   formatMetric,
   type MetricKey,
@@ -54,9 +54,9 @@ function KeyFigure({
   const delta = typeof current === "number" && dayAgo !== null ? current - dayAgo : null;
   const trend = delta === null || Math.abs(delta) < 0.05 ? "neutral" : delta > 0 ? "up" : "down";
   const intent =
-    trend === "neutral" || !config.higherIsBetter
+    trend === "neutral" || !config.better
       ? "neutral"
-      : trend === "up"
+      : trend === config.better
         ? "positive"
         : "negative";
 
@@ -94,6 +94,7 @@ export function SensorPage({
 }) {
   const [range, setRange] = React.useState<RangeKey>("7d");
   const days = rangeDays(range);
+  const metrics = React.useMemo(() => availableMetrics(measurements), [measurements]);
   const other: SensorKey = sensor === "sensor1" ? "sensor2" : "sensor1";
 
   const rows = React.useMemo<SensorHistoryRow[]>(
@@ -104,7 +105,7 @@ export function SensorPage({
   const first = periodRows[0];
   const last = periodRows[periodRows.length - 1];
   const tone = IAQ_TONE[reading.iaq_color] ?? "gray";
-  const gas = typeof reading.gas_resistance === "number" ? reading.gas_resistance : null;
+  const iaq = typeof reading.iaq === "number" ? reading.iaq : null;
 
   const seriesFor = (metric: MetricKey) => {
     const points = periodRows.map((row) => ({ timestamp: row.timestamp, [sensor]: row[metric] }));
@@ -114,11 +115,11 @@ export function SensorPage({
   // Average gap between the two sensors over the period, per metric.
   const gaps = React.useMemo(() => {
     const inRange = filterByRange(measurements, days);
-    return METRIC_KEYS.map((metric) => {
+    return metrics.map((metric) => {
       const diffs = inRange.map((m) => m[sensor][metric] - m[other][metric]);
       return { metric, summary: summarize(diffs) };
     });
-  }, [measurements, days, sensor, other]);
+  }, [measurements, days, sensor, other, metrics]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -146,25 +147,12 @@ export function SensorPage({
               {last ? ` · dernière mesure le ${formatParisDate(last.timestamp)} à ${formatParisTime(last.timestamp)}` : ""}
             </p>
           </div>
-          {gas !== null ? (
-            <Gauge
-              size={120}
-              thickness={10}
-              value={gas}
-              min={0}
-              max={150}
-              thresholds={IAQ_THRESHOLDS.map((t) => ({ from: t.from, color: t.tone }))}
-              color="crimson"
-              format={(value) => Math.round(value)}
-              label="kOhms"
-              aria-label="Résistance du capteur de gaz"
-            />
-          ) : null}
+          {iaq !== null ? <IaqGauge iaq={iaq} size={120} /> : null}
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {METRIC_KEYS.map((metric) => (
+      <div className={`grid grid-cols-2 gap-3 ${metrics.length > 4 ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+        {metrics.map((metric) => (
           <KeyFigure key={metric} metric={metric} rows={rows} current={reading[metric]} />
         ))}
       </div>
@@ -187,7 +175,7 @@ export function SensorPage({
 
         <TabsPanel value="charts" keepMounted={false}>
           <div className="grid gap-6 pt-3 md:grid-cols-2">
-            {METRIC_KEYS.map((metric) => {
+            {metrics.map((metric) => {
               const config = METRICS[metric];
               return (
                 <Card key={metric}>
@@ -215,7 +203,7 @@ export function SensorPage({
 
         <TabsPanel value="stats" keepMounted={false}>
           <div className="grid gap-6 pt-3 md:grid-cols-2">
-            {METRIC_KEYS.map((metric) => {
+            {metrics.map((metric) => {
               const config = METRICS[metric];
               const summary = summarize(periodRows.map((row) => row[metric]));
               const unit = (value: number) => `${formatMetric(value, config)} ${config.unit}`;
@@ -268,7 +256,7 @@ export function SensorPage({
                 <CardDescription>Différence moyenne (ce capteur moins l'autre) sur la période</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div className={`grid grid-cols-2 gap-3 ${metrics.length > 4 ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
                   {gaps.map(({ metric, summary }) => {
                     const config = METRICS[metric];
                     return (
@@ -290,7 +278,7 @@ export function SensorPage({
         <TabsPanel value="data" keepMounted={false}>
           <Card className="mt-3">
             <CardContent>
-              <MeasuresTable rows={[...periodRows].reverse()} />
+              <MeasuresTable rows={[...periodRows].reverse()} showIaq={metrics.includes("iaq")} />
             </CardContent>
           </Card>
         </TabsPanel>

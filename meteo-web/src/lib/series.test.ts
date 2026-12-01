@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { downsample, filterByRange, summarize, valueHoursAgo } from "./series";
 import { parseRoute, sensorHref } from "./route";
+import { availableMetrics } from "./metrics";
 
 const at = (hour: number, value: number) => ({
   timestamp: `2026-08-05 ${String(hour).padStart(2, "0")}:00:00`,
@@ -47,5 +48,18 @@ describe("route", () => {
     expect(parseRoute("#/capteur/9")).toEqual({ name: "home" });
     expect(parseRoute("")).toEqual({ name: "home" });
     expect(sensorHref("sensor1")).toBe("#/capteur/1");
+  });
+});
+
+describe("availableMetrics", () => {
+  const base = { temperature: 20, humidity: 40, pressure: 1010, gas_resistance: 50 };
+  it("hides the IAQ index when the server does not send it", () => {
+    expect(availableMetrics([{ sensor1: base }])).toEqual(["temperature", "humidity", "pressure", "gas_resistance"]);
+  });
+  it("keeps every metric when the server sends the IAQ index", () => {
+    expect(availableMetrics([{ sensor1: { ...base, iaq: 20 } }])).toHaveLength(5);
+  });
+  it("keeps every metric while there is no data yet", () => {
+    expect(availableMetrics([])).toHaveLength(5);
   });
 });

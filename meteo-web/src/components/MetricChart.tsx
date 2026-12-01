@@ -20,7 +20,6 @@ import {
 } from "@/components/ui/Chart";
 import { parseUtcTimestamp } from "@/lib/format";
 import {
-  IAQ_THRESHOLDS,
   METRICS,
   SENSORS,
   formatMetric,
@@ -148,19 +147,6 @@ export function MetricChart({
     }
     return bands;
   });
-  const thresholds =
-    metric === "gas_resistance"
-      ? IAQ_THRESHOLDS.map((t) => (
-          <ReferenceLine
-            key={t.from}
-            y={t.from}
-            stroke={`var(--${t.tone}-solid)`}
-            strokeDasharray="4 4"
-            strokeOpacity={0.6}
-          />
-        ))
-      : null;
-
   let chart: React.ReactElement<{ width?: number; height?: number; responsive?: boolean }>;
   if (kind === "bar") {
     chart = (
@@ -205,7 +191,6 @@ export function MetricChart({
         </defs>
         {axes}
         {zoneBands}
-        {thresholds}
         {sensors.map((s) => (
           <Area
             key={s}

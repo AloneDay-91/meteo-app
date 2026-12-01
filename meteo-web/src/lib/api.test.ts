@@ -9,6 +9,7 @@ const sampleReadings: LatestReadings = {
     humidity: 45.2,
     pressure: 1013.1,
     gas_resistance: 52.3,
+    iaq: 11,
     iaq_text: "Excellente",
     iaq_color: "#28a745",
   },
@@ -18,6 +19,7 @@ const sampleReadings: LatestReadings = {
     humidity: 47.8,
     pressure: 1012.8,
     gas_resistance: 38.1,
+    iaq: 60,
     iaq_text: "Bonne",
     iaq_color: "#17a2b8",
   },
@@ -77,8 +79,8 @@ describe("getSensorHistory", () => {
 const sampleMeasurements: Measurements = [
   {
     timestamp: "2026-08-05 12:00:00",
-    sensor1: { temperature: 21.3, humidity: 45.2, pressure: 1013.1, gas_resistance: 52.3 },
-    sensor2: { temperature: 20.9, humidity: 47.8, pressure: 1012.8, gas_resistance: 38.1 },
+    sensor1: { temperature: 21.3, humidity: 45.2, pressure: 1013.1, gas_resistance: 52.3, iaq: 11 },
+    sensor2: { temperature: 20.9, humidity: 47.8, pressure: 1012.8, gas_resistance: 38.1, iaq: 60 },
   },
 ];
 

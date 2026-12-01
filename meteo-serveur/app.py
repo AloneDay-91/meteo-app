@@ -25,17 +25,70 @@ def init_db():
 
 init_db()
 
-def evaluate_iaq(gas_res):
-    if gas_res == "--":
+# --- Indice de qualité d'air (IAQ) -------------------------------------------
+# Méthode des exemples BME680 (Pimoroni / Bosch) : un score de 0 à 100 (100 = air
+# excellent) fait de 75 % de résistance de gaz et 25 % d'humidité, converti en
+# indice IAQ de 0 (air pur) à 500 (très pollué).
+#
+# La résistance du capteur de gaz augmente quand l'air est propre mais dépend de
+# chaque capteur : on la compare à une référence propre à chaque capteur, soit le
+# 95e centile de ses mesures des 30 derniers jours.
+
+GAS_LOWER_KOHM = 5.0        # en dessous : air considéré comme très pollué
+HUMIDITY_IDEAL = 40.0       # % d'humidité relative idéal
+HUMIDITY_WEIGHT = 0.25      # part de l'humidité dans le score
+BASELINE_DAYS = 30
+BASELINE_PERCENTILE = 0.95
+
+def humidity_score(humidity):
+    """Score d'humidité sur 25 : maximal entre 38 et 42 %, décroissant de part et d'autre."""
+    if 38 <= humidity <= 42:
+        return HUMIDITY_WEIGHT * 100
+    if humidity < 38:
+        return HUMIDITY_WEIGHT / HUMIDITY_IDEAL * humidity * 100
+    return ((-HUMIDITY_WEIGHT / (100 - HUMIDITY_IDEAL) * humidity)
+            + HUMIDITY_WEIGHT / (100 - HUMIDITY_IDEAL) * 100) * 100
+
+def gas_score(gas_kohm, baseline_kohm):
+    """Score de gaz sur 75 : la résistance, entre le plancher et la référence propre du capteur."""
+    upper = max(baseline_kohm, GAS_LOWER_KOHM + 1)
+    ratio = (gas_kohm - GAS_LOWER_KOHM) / (upper - GAS_LOWER_KOHM)
+    return min(max(ratio, 0.0), 1.0) * (1 - HUMIDITY_WEIGHT) * 100
+
+def iaq_index(gas_kohm, humidity, baseline_kohm):
+    """Indice IAQ de 0 (air pur) à 500, ou "--" si une mesure manque."""
+    if gas_kohm in (None, "--") or humidity in (None, "--") or baseline_kohm is None:
+        return "--"
+    try:
+        score = gas_score(float(gas_kohm), float(baseline_kohm)) + humidity_score(float(humidity))
+    except (ValueError, TypeError):
+        return "--"
+    return round((100 - min(max(score, 0.0), 100.0)) * 5)
+
+def evaluate_iaq(iaq):
+    """Libellé et couleur d'un indice IAQ (échelle de Bosch regroupée en 4 niveaux)."""
+    if iaq == "--":
         return "En attente...", "#6c757d" # Gris
     try:
-        res = float(gas_res)
-        if res > 50: return "Excellente", "#28a745" # Vert
-        elif res > 20: return "Bonne", "#17a2b8"    # Bleu
-        elif res > 10: return "Moyenne", "#ffc107"  # Jaune
-        else: return "Mauvaise", "#dc3545"          # Rouge
+        value = float(iaq)
     except (ValueError, TypeError):
         return "Erreur", "#6c757d"
+    if value <= 50: return "Excellente", "#28a745"   # Vert
+    if value <= 100: return "Bonne", "#17a2b8"       # Bleu
+    if value <= 150: return "Moyenne", "#ffc107"     # Jaune
+    return "Mauvaise", "#dc3545"                      # Rouge
+
+def gas_baselines(conn):
+    """Résistance de gaz de référence (kOhms) de chaque capteur, ou None sans mesure."""
+    since = f"datetime((SELECT MAX(timestamp) FROM mesures), '-{BASELINE_DAYS} days')"
+    baselines = []
+    for column in ("gas_resistance", "gas_resistance_2"):
+        rows = conn.execute(
+            f"SELECT {column} FROM mesures WHERE {column} IS NOT NULL AND timestamp >= {since}"
+        ).fetchall()
+        values = sorted(r[0] for r in rows)
+        baselines.append(values[int(BASELINE_PERCENTILE * (len(values) - 1))] if values else None)
+    return baselines[0], baselines[1]
 
 def get_latest_readings():
     conn = sqlite3.connect(DB_PATH)
@@ -44,6 +97,7 @@ def get_latest_readings():
                         temp_2, humidity_2, pressure_2, gas_resistance_2
                  FROM mesures ORDER BY timestamp DESC LIMIT 1''')
     row = c.fetchone()
+    baseline_1, baseline_2 = gas_baselines(conn)
     conn.close()
 
     if row:
@@ -51,12 +105,15 @@ def get_latest_readings():
             "temperature": row[0], "humidity": row[1], "pressure": row[2], "gas_resistance": row[3],
             "temp_2": row[4], "humidity_2": row[5], "pressure_2": row[6], "gas_resistance_2": row[7]
         }
+        d["iaq"] = iaq_index(d["gas_resistance"], d["humidity"], baseline_1)
+        d["iaq_2"] = iaq_index(d["gas_resistance_2"], d["humidity_2"], baseline_2)
     else:
         d = {k: "--" for k in ["temperature", "humidity", "pressure", "gas_resistance",
-                               "temp_2", "humidity_2", "pressure_2", "gas_resistance_2"]}
+                               "temp_2", "humidity_2", "pressure_2", "gas_resistance_2",
+                               "iaq", "iaq_2"]}
 
-    iaq_text_1, iaq_color_1 = evaluate_iaq(d["gas_resistance"])
-    iaq_text_2, iaq_color_2 = evaluate_iaq(d["gas_resistance_2"])
+    iaq_text_1, iaq_color_1 = evaluate_iaq(d["iaq"])
+    iaq_text_2, iaq_color_2 = evaluate_iaq(d["iaq_2"])
     return d, iaq_text_1, iaq_color_1, iaq_text_2, iaq_color_2
 
 @app.route('/update', methods=['POST'])
@@ -98,6 +155,7 @@ def api_latest():
             "humidity": d["humidity"],
             "pressure": d["pressure"],
             "gas_resistance": d["gas_resistance"],
+            "iaq": d["iaq"],
             "iaq_text": iaq_text_1,
             "iaq_color": iaq_color_1,
         },
@@ -107,6 +165,7 @@ def api_latest():
             "humidity": d["humidity_2"],
             "pressure": d["pressure_2"],
             "gas_resistance": d["gas_resistance_2"],
+            "iaq": d["iaq_2"],
             "iaq_text": iaq_text_2,
             "iaq_color": iaq_color_2,
         }
@@ -150,6 +209,7 @@ def api_measures():
                  FROM mesures
                  ORDER BY timestamp ASC''')
     rows = c.fetchall()
+    baseline_1, baseline_2 = gas_baselines(conn)
     conn.close()
 
     measures = [
@@ -157,9 +217,11 @@ def api_measures():
             "timestamp": timestamp,
             "sensor1": {
                 "temperature": t1, "humidity": h1, "pressure": p1, "gas_resistance": g1,
+                "iaq": iaq_index(g1, h1, baseline_1),
             },
             "sensor2": {
                 "temperature": t2, "humidity": h2, "pressure": p2, "gas_resistance": g2,
+                "iaq": iaq_index(g2, h2, baseline_2),
             },
         }
         for timestamp, t1, h1, p1, g1, t2, h2, p2, g2 in rows

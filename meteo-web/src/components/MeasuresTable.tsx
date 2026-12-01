@@ -1,8 +1,8 @@
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { formatParisDate, formatParisTime, parisIsoDate } from "@/lib/format";
-import type { SensorMetrics } from "@/types";
+import type { MeasurementMetrics } from "@/types";
 
-export interface SensorHistoryRow extends SensorMetrics {
+export interface SensorHistoryRow extends MeasurementMetrics {
   timestamp: string;
 }
 
@@ -26,6 +26,7 @@ const columns: DataTableColumn<SensorHistoryRow>[] = [
   { id: "temperature", header: "Température", sortable: true, align: "end", cell: (row) => `${row.temperature} °C` },
   { id: "humidity", header: "Humidité", sortable: true, align: "end", cell: (row) => `${row.humidity} %` },
   { id: "pressure", header: "Pression", sortable: true, align: "end", cell: (row) => `${row.pressure} hPa` },
+  { id: "iaq", header: "Qualité d'air (IAQ)", sortable: true, align: "end", cell: (row) => `${row.iaq}` },
   {
     id: "gas_resistance",
     header: "Résistance gaz",
@@ -36,10 +37,16 @@ const columns: DataTableColumn<SensorHistoryRow>[] = [
 ];
 
 /** Every reading of a sensor, newest first. */
-export function MeasuresTable({ rows }: { rows: SensorHistoryRow[] }) {
+export function MeasuresTable({
+  rows,
+  showIaq = true,
+}: {
+  rows: SensorHistoryRow[];
+  showIaq?: boolean;
+}) {
   return (
     <DataTable
-      columns={columns}
+      columns={showIaq ? columns : columns.filter((column) => column.id !== "iaq")}
       data={rows}
       getRowId={(row) => row.timestamp}
       pageSize={12}
