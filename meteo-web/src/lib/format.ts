@@ -36,3 +36,10 @@ export function formatParisTime(timestamp: string): string {
     timeZone: PARIS_TIME_ZONE,
   });
 }
+
+// "YYYY-MM-DD" in Paris time (the Swedish locale formats dates that way).
+export function parisIsoDate(timestamp: string): string {
+  return parseUtcTimestamp(timestamp).toLocaleDateString("sv-SE", {
+    timeZone: PARIS_TIME_ZONE,
+  });
+}

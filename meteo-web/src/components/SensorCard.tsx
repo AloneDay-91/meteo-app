@@ -1,4 +1,5 @@
-import { Thermometer, Droplets, Gauge, Wind, type LucideIcon } from "lucide-react";
+import { ArrowRight, Thermometer, Droplets, Gauge as GaugeIcon, Wind, type LucideIcon } from "lucide-react";
+import { Badge, type BadgeColor } from "@/components/ui/Badge";
 import {
   Card,
   CardContent,
@@ -6,78 +7,164 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { SensorDetailsDialog, type SensorHistoryRow } from "@/components/SensorDetailsDialog";
+} from "@/components/ui/Card";
+import { Gauge, type GaugeColor } from "@/components/ui/Gauge";
+import { Separator } from "@/components/ui/Separator";
+import { Sparkline } from "@/components/ui/Sparkline";
+import { Stat, StatLabel, StatValue } from "@/components/ui/Stat";
+import type { SensorHistoryRow } from "@/components/MeasuresTable";
+import { Button } from "@/components/ui/Button";
+import { sensorHref } from "@/lib/route";
 import { formatValue } from "@/lib/format";
-import type { SensorReading } from "@/types";
+import { METRICS, type MetricKey } from "@/lib/metrics";
+import type { SensorMetrics, SensorReading } from "@/types";
+import type { SensorKey } from "@/lib/metrics";
 
-function iaqTextClass(color: string): string {
-  return color === "#ffc107" ? "text-black" : "text-white";
-}
+// The API sends the IAQ colour as a hex code; map it onto the design system's palette.
+const IAQ_COLOR: Record<string, BadgeColor & GaugeColor> = {
+  "#28a745": "jade",
+  "#17a2b8": "cyan",
+  "#ffc107": "orange",
+  "#dc3545": "crimson",
+};
 
-function Stat({
+const IAQ_THRESHOLDS: { from: number; color: GaugeColor }[] = [
+  { from: 10, color: "orange" },
+  { from: 20, color: "cyan" },
+  { from: 50, color: "jade" },
+];
+
+// ~24 h of readings at one per 10 minutes.
+const SPARKLINE_POINTS = 144;
+
+function Metric({
   icon: Icon,
+  metric,
   label,
   value,
+  unit,
+  trend,
 }: {
   icon: LucideIcon;
+  metric: MetricKey;
   label: string;
-  value: string;
+  value: number | "--";
+  unit: string;
+  trend: number[];
 }) {
   return (
-    <div className="flex flex-col items-center gap-1.5 rounded-lg bg-muted/50 py-4 text-center">
-      <Icon className="size-5 text-muted-foreground" strokeWidth={1.75} />
-      <span className="text-lg font-semibold tabular-nums">{value}</span>
-      <span className="text-xs text-muted-foreground">{label}</span>
-    </div>
+    <Stat className="gap-2 rounded-2xl bg-muted/60 p-3">
+      <StatLabel className="flex items-center gap-1.5">
+        <Icon className="size-3.5" strokeWidth={1.75} style={{ color: METRICS[metric].colors.sensor1 }} />
+        {label}
+      </StatLabel>
+      <StatValue className="text-lg">
+        {value}
+        {value === "--" ? null : (
+          <span className="ml-1 text-xs font-normal text-muted-foreground">{unit}</span>
+        )}
+      </StatValue>
+      {trend.length > 1 ? (
+        <Sparkline
+          data={trend}
+          color={METRICS[metric].tone === "gray" ? "primary" : METRICS[metric].tone}
+          width="100%"
+          height={28}
+          smooth
+          aria-label={`${label} sur les dernières 24 heures`}
+        />
+      ) : null}
+    </Stat>
   );
 }
 
+function trendOf(history: SensorHistoryRow[], key: keyof SensorMetrics) {
+  return history.slice(-SPARKLINE_POINTS).map((row) => row[key]);
+}
+
 export function SensorCard({
+  sensor,
   reading,
   history,
 }: {
+  sensor: SensorKey;
   reading: SensorReading;
   history: SensorHistoryRow[];
 }) {
+  const tone = IAQ_COLOR[reading.iaq_color];
+  const gas = typeof reading.gas_resistance === "number" ? reading.gas_resistance : null;
+
   return (
-    <Card className="flex-1 min-w-75 text-left">
-      <CardHeader>
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <CardTitle>{reading.label}</CardTitle>
-            <CardDescription>Capteur environnemental BME680</CardDescription>
-          </div>
-          <span
-            className="mt-1 size-2.5 shrink-0 rounded-full"
-            style={{ backgroundColor: reading.iaq_color }}
-            aria-hidden="true"
-          />
+    <Card className="min-w-75 flex-1 text-left">
+      <CardHeader className="flex items-start justify-between gap-3">
+        <div className="grid gap-1.5">
+          <CardTitle>{reading.label}</CardTitle>
+          <CardDescription>Capteur environnemental BME680</CardDescription>
         </div>
+        <Badge color={tone ?? "gray"}>{reading.iaq_text}</Badge>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-3 gap-2">
-          <Stat icon={Thermometer} label="Température" value={formatValue(reading.temperature, "°C")} />
-          <Stat icon={Droplets} label="Humidité" value={formatValue(reading.humidity, "%")} />
-          <Stat icon={Gauge} label="Pression" value={formatValue(reading.pressure, "hPa")} />
+          <Metric
+            icon={Thermometer}
+            metric="temperature"
+            label="Température"
+            value={reading.temperature}
+            unit="°C"
+            trend={trendOf(history, "temperature")}
+          />
+          <Metric
+            icon={Droplets}
+            metric="humidity"
+            label="Humidité"
+            value={reading.humidity}
+            unit="%"
+            trend={trendOf(history, "humidity")}
+          />
+          <Metric
+            icon={GaugeIcon}
+            metric="pressure"
+            label="Pression"
+            value={reading.pressure}
+            unit="hPa"
+            trend={trendOf(history, "pressure")}
+          />
         </div>
 
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Wind className="size-4" strokeWidth={1.75} />
-            Qualité de l'air
-          </span>
-          <Badge style={{ backgroundColor: reading.iaq_color }} className={iaqTextClass(reading.iaq_color)}>
-            {reading.iaq_text}
-          </Badge>
+        <Separator />
+
+        <div className="flex items-center gap-4">
+          {gas !== null ? (
+            <Gauge
+              size={112}
+              thickness={10}
+              value={gas}
+              min={0}
+              max={150}
+              thresholds={IAQ_THRESHOLDS}
+              color="crimson"
+              format={(value) => Math.round(value)}
+              label="kOhms"
+              aria-label="Résistance du capteur de gaz"
+            />
+          ) : null}
+          <div className="grid gap-1">
+            <span className="flex items-center gap-2 text-sm font-medium">
+              <Wind className="size-4 text-muted-foreground" strokeWidth={1.75} />
+              Qualité de l'air
+            </span>
+            <p className="text-xs text-muted-foreground">
+              Une résistance élevée indique un air plus sain. Valeur brute :{" "}
+              {formatValue(reading.gas_resistance, "kOhms")}.
+            </p>
+          </div>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Valeur brute : {formatValue(reading.gas_resistance, "kOhms")}
-        </p>
       </CardContent>
-      <CardFooter className="flex items-center justify-end">
-        <SensorDetailsDialog reading={reading} history={history} />
+      <CardFooter className="justify-end">
+        <Button variant="secondary" render={<a href={sensorHref(sensor)} />} nativeButton={false}>
+          Voir le détail
+          <ArrowRight data-icon="inline-end" />
+        </Button>
       </CardFooter>
     </Card>
   );
